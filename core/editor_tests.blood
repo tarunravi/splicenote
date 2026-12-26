@@ -1,0 +1,31 @@
+namespace splice
+
+test "fractional frame clock and trim edge crossing" {
+    let step: u64 = 20020
+    assert snap(20019, step, 200200) == 20020
+    assert drag(1, 0, 60060, step, 200200, 200200) == 40040
+    assert drag(2, 40040, 60060, step, 200200, 0) == 60060
+    assert handle(0, 60060, 60059, 2) == 2
+    assert handle(0, 60060, 1, 2) == 1
+    assert handle(0, 60060, 20020, 2) == 0
+}
+
+test "undo branches, comments stay on source time and end is exclusive" {
+    let cut = Cut { first: 0, end: 200200, notes: [] }
+    let session = Session { cut, past: [], future: [] }
+    let r = Request { op: "note", duration: 200200, step: 20020, at: 40040, index: 0, text: "Hold", session }
+    let s = r.session.clone()
+    assert apply(mut s, r)
+    r.op = "out"
+    assert apply(mut s, r)
+    assert outside(s.cut, s.cut.notes[0].at)
+    r.op = "undo"
+    assert apply(mut s, r)
+    assert !outside(s.cut, 40040)
+    r.op = "in"
+    assert apply(mut s, r)
+    assert !outside(s.cut, 40040)
+    assert s.future.is_empty()
+    r.op = "redo"
+    assert !apply(mut s, r)
+}

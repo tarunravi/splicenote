@@ -1,0 +1,202 @@
+namespace splice
+
+// All times are source ticks, 600000 per second. The out point is exclusive.
+@derive(std.Json)
+priv struct Note {
+    priv at: u64
+    priv text: str
+    priv done: bool
+}
+
+@derive(std.Json)
+priv struct Cut {
+    priv first: u64
+    priv end: u64
+    priv notes: Vec<Note>
+}
+
+@derive(std.Json)
+priv struct Session {
+    priv cut: Cut
+    priv past: Vec<Cut>
+    priv future: Vec<Cut>
+}
+
+@derive(std.Json)
+priv struct Request {
+    priv op: str
+    priv duration: u64
+    priv step: u64
+    priv at: u64
+    priv index: u64
+    priv text: str
+    priv session: Session
+}
+
+@derive(std.Json)
+priv struct Reply {
+    priv session: Session
+    priv target: u64
+    priv draft: str
+    priv trimmed: Vec<bool>
+    priv save: bool
+    priv effect: str
+}
+
+priv fn valid(c: Cut, duration: u64) -> bool {
+    if c.first >= c.end || c.end > duration { return false }
+    for note in c.notes {
+        if note.at >= duration || note.text.is_empty() { return false }
+    }
+    true
+}
+
+priv fn outside(c: Cut, at: u64) -> bool {
+    at < c.first || at >= c.end
+}
+
+priv fn snap(t: u64, step: u64, duration: u64) -> u64 {
+    let nearest = ((t + step / 2) / step) * step
+    if nearest >= duration { return duration }
+    nearest
+}
+
+priv fn apply(mut s: Session, r: Request) -> bool {
+    if r.op == "undo" {
+        let c = try { s.past.pop()? } catch { std.NotFound { .. } => return false }
+        s.future.push(s.cut.clone())
+        s.cut = c
+        return true
+    }
+    if r.op == "redo" {
+        let c = try { s.future.pop()? } catch { std.NotFound { .. } => return false }
+        s.past.push(s.cut.clone())
+        s.cut = c
+        return true
+    }
+    let before = s.cut.clone()
+    let t = snap(r.at, r.step, r.duration)
+    if r.op == "in" {
+        if t == s.cut.first || t >= s.cut.end { return false }
+        s.cut.first = t
+    } else if r.op == "out" {
+        if t == s.cut.end || t <= s.cut.first { return false }
+        s.cut.end = t
+    } else if r.op == "reset" {
+        if s.cut.first == 0 && s.cut.end == r.duration { return false }
+        s.cut.first = 0
+        s.cut.end = r.duration
+    } else if r.op == "note" {
+        if r.text.is_empty() || r.at >= r.duration { return false }
+        s.cut.notes.push(Note { at: r.at, text: r.text.clone(), done: false })
+    } else if r.op == "resolve" && r.index < s.cut.notes.len() {
+        s.cut.notes[r.index].done = !s.cut.notes[r.index].done
+    } else if r.op == "delete" && r.index < s.cut.notes.len() {
+        let _ = try { s.cut.notes.remove(r.index)? } catch { std.NotFound { .. } => return false }
+    } else {
+        return false
+    }
+    if s.past.len() >= 40 { let _ = try { s.past.remove(0)? } catch { std.NotFound { .. } => return false } }
+    s.past.push(before)
+    s.future = []
+    true
+}
+
+priv fn writes(op: str) -> bool {
+    op == "in" || op == "out" || op == "reset" || op == "undo" || op == "redo" ||
+        op == "note" || op == "resolve" || op == "delete"
+}
+
+@export("splice_writes")
+pub fn writes_command(input: [u8]) -> u64 {
+    if writes(std.text.from_utf8_lossy(input)) { 1 } else { 0 }
+}
+
+priv fn execute(r: Request) -> Option<Reply> {
+    if r.duration == 0 || r.duration > 600000 * 86400 * 7 || r.at > r.duration ||
+        r.step == 0 || r.step > 600000 || !valid(r.session.cut, r.duration) {
+        return .None
+    }
+    let s = if writes(r.op) { r.session.clone() } else {
+        Session { cut: r.session.cut.clone(), past: [], future: [] }
+    }
+    let target = r.at
+    let draft = ""
+    let save = false
+    let effect = "seek"
+    if r.op == "draft" || r.op == "jump" {
+        if r.index >= s.cut.notes.len() { return .None }
+        if r.op == "draft" { effect = "draft" }
+        let n = s.cut.notes[r.index].clone()
+        target = n.at
+        let status = if outside(s.cut, n.at) { "outside current cut" } else { "in cut" }
+        let frame = n.at / r.step
+        let a = s.cut.first
+        let b = s.cut.end
+        let point = n.at
+        let body = n.text.clone()
+        let name = r.text.clone()
+        draft = "Review $name at source frame ~$frame ($point ticks, $status). Current cut [$a, $b), 600000 ticks/sec.\n\n$body\n\nPropose an edit for review. Keep the original media unchanged."
+    } else if r.op == "play" {
+        effect = "play"
+        if outside(s.cut, target) { target = s.cut.first }
+    } else if r.op == "back" {
+        target = if target > r.step { target - r.step } else { 0 }
+    } else if r.op == "next" {
+        target = if target + r.step >= r.duration { r.duration } else { target + r.step }
+    } else if r.op == "seek" {
+        target = snap(target, r.step, r.duration)
+    } else if r.op == "load" || r.op == "export" {
+        target = s.cut.first
+    } else {
+        save = true
+        if r.op == "note" || r.op == "delete" || r.op == "resolve" { effect = "refresh" }
+        if !apply(mut s, r) || !valid(s.cut, r.duration) { return .None }
+        if r.op == "in" { target = s.cut.first }
+        if r.op == "out" { target = s.cut.end }
+    }
+    let trimmed = [outside(s.cut, n.at) for n in s.cut.notes]
+    .Some(Reply { session: s, target, draft, trimmed, save, effect })
+}
+
+// 0 rejects malformed or invalid requests. A larger result reports required capacity.
+@export("splice_edit")
+pub fn edit(input: [u8], mut output: [u8]) -> u64 {
+    let req = try { std.json.decode_bytes<Request>(input)? } catch { std.json.Bad { .. } => return 0 }
+    let .Some(reply) = execute(req) else { return 0 }
+    let data = std.json.encode(reply)
+    let bytes = std.bytes.of_str(data)
+    if bytes.len() <= output.len() {
+        for i in 0..bytes.len() { output[i] = bytes[i] }
+    }
+    bytes.len()
+}
+
+// Handle hit tests use source ticks for the pointer and the pixel tolerance.
+// 0 scrubs, 1 trims the head, 2 trims the tail. Ruler clicks always scrub.
+priv fn distance(a: u64, b: u64) -> u64 {
+    if a > b { a - b } else { b - a }
+}
+
+@export("splice_handle")
+pub fn handle(first: u64, end: u64, at: u64, tolerance: u64) -> u64 {
+    let left = distance(first, at)
+    let right = distance(end, at)
+    if left > tolerance && right > tolerance { return 0 }
+    if left < right || (left == right && at <= first) { 1 } else { 2 }
+}
+
+@export("splice_drag")
+pub fn drag(edge: u64, first: u64, end: u64, step: u64, duration: u64, at: u64) -> u64 {
+    if step == 0 || step > 600000 || duration > 600000 * 86400 * 7 ||
+        first >= end || end > duration || at > duration { return first }
+    let t = snap(at, step, duration)
+    if edge == 1 && t >= end {
+        return ((end - 1) / step) * step
+    }
+    if edge == 2 && t <= first {
+        let next = (first / step + 1) * step
+        return if next < duration { next } else { duration }
+    }
+    t
+}
