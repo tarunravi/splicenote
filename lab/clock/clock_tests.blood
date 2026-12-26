@@ -1,0 +1,160 @@
+namespace clock
+
+/// One isolated test shot. The source bounds are frame indices, end exclusive.
+@derive(Copy, std.Json, Eq)
+priv struct Clip {
+    priv first: u64
+    priv end: u64
+    priv take: u64
+    priv note_done: bool
+    priv revision: u64
+}
+
+priv fn source_frame(c: Clip, tb: timeline.Timebase, t_ns: u64) -> Option<u64> {
+    let offset = tb.ns_to_frame(t_ns)
+    if offset >= c.end - c.first { return .None }
+    .Some(c.first + offset)
+}
+
+priv struct Edit {
+    priv clip: Clip
+    priv history: Vec<Clip>
+}
+
+priv fn fixture() -> Edit {
+    let clip = Clip { first: 0, end: 240, take: 0, note_done: false, revision: 1 }
+    Edit { clip, history: [] }
+}
+
+priv fn trim(mut edit: Edit, first: u64, end: u64) -> bool {
+    if first >= end || end > 240 { return false }
+    edit.history.push(edit.clip)
+    edit.clip.first = first
+    edit.clip.end = end
+    edit.clip.revision += 1
+    true
+}
+
+priv fn accept(mut edit: Edit, base_revision: u64) -> bool {
+    if edit.clip.revision != base_revision { return false }
+    edit.history.push(edit.clip)
+    edit.clip.take += 1
+    edit.clip.note_done = true
+    edit.clip.revision += 1
+    true
+}
+
+priv fn undo(mut edit: Edit) -> bool {
+    if edit.history.is_empty() { return false }
+    let next = edit.clip.revision + 1
+    edit.clip = edit.history.pop() ?? edit.clip
+    edit.clip.revision = next
+    true
+}
+
+test "trimming or undoing invalidates old proposals even when bounds match again" {
+    let edit = fixture()
+    let original = edit.clip.revision
+    assert !trim(mut edit, 13, 13)
+    assert !trim(mut edit, 0, 241)
+    assert trim(mut edit, 13, 229)
+    let tb = timeline.Timebase.new(24, 1)?
+    assert source_frame(edit.clip, tb, 0) == .Some(13)
+    assert source_frame(edit.clip, tb, 8_999_999_999) == .Some(228)
+    assert source_frame(edit.clip, tb, 9_000_000_000).is_none()
+    let request = edit.clip.revision
+    assert !accept(mut edit, original)
+    assert accept(mut edit, request)
+    assert edit.clip.take == 1
+    assert edit.clip.note_done
+    assert !accept(mut edit, request)
+    assert undo(mut edit)
+    assert edit.clip.first == 13
+    assert edit.clip.take == 0
+    assert !edit.clip.note_done
+    assert !accept(mut edit, request)
+    assert undo(mut edit)
+    assert edit.clip.first == 0
+    assert edit.clip.end == 240
+    assert !accept(mut edit, original)
+    assert !undo(mut edit)
+}
+
+priv fn frame_pattern(id: u64) -> Vec<u8> {
+    let yuv = Vec.filled<u8>(64 * 32 * 3 / 2, 128)
+    // Eight binary stripes and a moving bar make every source frame distinct.
+    for i in 0u64..2048 {
+        let stripe = (i % 64) / 8
+        yuv[i] = if i / 64 == id % 32 { 96 } else if (id >> stripe) & 1 == 1 { 235 } else { 16 }
+    }
+    yuv
+}
+
+priv fn sample_at(tb: timeline.Timebase, f: u64) -> u64 {
+    f * 48_000 * tb.den() / tb.num()
+}
+
+test "reopen a trimmed shot and seek 240 lossless frames against PCM at two rates" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("shot-clock")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = std.r#test.TempDir.path(tmp)
+        let size = ffv1.Size { width: 64, height: 32 }
+        std.sys.Fs.write("$dir/config", ffv1.configuration())?
+        for f in 0u64..240 {
+            let packet = ffv1.encode(size, frame_pattern(f))?
+            std.sys.Fs.write("$dir/$f.ffv1", packet)?
+        }
+        let edit = fixture()
+        assert trim(mut edit, 13, 229)
+        std.sys.write_text("$dir/cut.json", std.json.encode(edit.clip))?
+        let saved = std.json.decode<Clip>(std.sys.Fs.read_text("$dir/cut.json")?)?
+        assert saved == edit.clip
+        for tb in [timeline.Timebase.new(24, 1)?, timeline.Timebase.new(30_000, 1001)?] {
+            let pcm = Vec.filled<i16>(sample_at(tb, 240), 0)
+            for f in 0u64..240 {
+                pcm[sample_at(tb, f)] = ((f + 1) * 128).to_i16()
+            }
+            std.sys.Fs.write("$dir/marks.wav", audio.encode_wav_pcm16(pcm, 48_000, 1)?)?
+            let wav = audio.decode_wav_mono(std.sys.Fs.read("$dir/marks.wav")?)?
+            assert wav.sample_rate == 48_000
+            assert wav.samples.len() == if tb.den() == 1 { 480_000 } else { 384_384 }
+            let decoder = ffv1.Decoder.new(size, std.sys.Fs.read("$dir/config")?)?
+            // The optional external FFmpeg check supplies an empty temporary folder.
+            if tb.den() == 1 {
+                if std.sys.Env.var("SHOT_ORACLE_DIR") is .Some(out) {
+                    let raw: Vec<u8> = []
+                    for f in 0u64..240 {
+                        raw.append_move(decoder.decode(std.sys.Fs.read("$dir/$f.ffv1")?)?)
+                    }
+                    assert !std.sys.Fs.exists("$out/frames.yuv")?
+                    assert !std.sys.Fs.exists("$out/marks.wav")?
+                    std.sys.Fs.write("$out/frames.yuv", raw)?
+                    std.sys.Fs.write("$out/marks.wav", std.sys.Fs.read("$dir/marks.wav")?)?
+                }
+            }
+            // Step 97 visits every packet exactly once, with frequent jumps backwards.
+            for k in 0u64..240 {
+                let f = (97 * k + 53) % 240
+                let t = f * 1_000_000_000 * tb.den() / tb.num()
+                assert tb.frame_to_ns(f) == t
+                assert tb.ns_to_frame(t) == f
+                if f > 0 { assert tb.ns_to_frame(t - 1) == f - 1 }
+                let pixels = decoder.decode(std.sys.Fs.read("$dir/$f.ffv1")?)?
+                assert pixels == frame_pattern(f)
+                let mark = if tb.den() == 1 { 2000 * f } else { 8008 * f / 5 }
+                assert wav.samples[mark] == (f + 1).to_f32() / 256.0
+                assert wav.samples[mark + 1] == 0.0
+                if f < 216 {
+                    let source = source_frame(saved, tb, t) ?? 240
+                    assert source == 13 + f
+                    let picture = decoder.decode(std.sys.Fs.read("$dir/$source.ffv1")?)?
+                    assert picture == frame_pattern(13 + f)
+                    assert wav.samples[sample_at(tb, source)] == (14 + f).to_f32() / 256.0
+                } else {
+                    assert source_frame(saved, tb, t).is_none()
+                }
+            }
+        }
+    }
+}

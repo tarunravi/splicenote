@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><title>Splicenote · Edit room</title>
+  <link rel="stylesheet" href="ui.css" />
+  <link rel="stylesheet" href="voice.css" />
+  <header></header>
+  <main>
+    <aside id="media"></aside>
+    <section>
+      <div id="vhead"></div>
+      <div id="stage"></div>
+      <div id="transport"></div>
+    </section>
+    <aside id="side"></aside>
+  </main>
+  <footer>
+    <div id="tools"></div>
+    <div id="tracks"></div>
+  </footer>
+  <aside id="chat" aria-label="Edit chat">
+    <div id="chatbar"></div>
+    <div id="thread" role="log" aria-label="Conversation"></div>
+    <div id="compose">
+      <div id="attachment"></div>
+      <div id="voiceBox" hidden>
+        <div id="motion"></div>
+        <div class="row">
+          <button id="voiceCancel" data-chat="cancelVoice">Cancel</button
+          ><small class="dim">Voice demo</small>
+          <div class="grow"></div>
+          <button id="voiceDone" class="primary" data-chat="useVoice">
+            Use text
+          </button>
+        </div>
+      </div>
+      <div id="composerBody">
+        <textarea
+          id="message"
+          rows="2"
+          aria-label="Message"
+          maxlength="3000"
+          placeholder="Ask about this cut or describe a change…"
+        ></textarea>
+        <div class="row" id="sendRow">
+          <span id="modelWrap"
+            ><select id="model" aria-label="Model"></select
+          ></span>
+          <select id="commentLength" aria-label="Comment length" hidden>
+            <option value="1">Frame</option>
+            <option value="24">1 second</option>
+            <option value="48">2 seconds</option>
+            <option value="96">4 seconds</option>
+          </select>
+          <div class="grow"></div>
+          <button
+            id="pinMode"
+            aria-label="Comment mode"
+            data-chat="pinMode"
+          ></button>
+          <button
+            id="voiceStart"
+            aria-label="Play voice demo"
+            title="Try voice animation · sample text"
+            data-chat="sampleVoice"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+            >
+              <rect x="9" y="2" width="6" height="13" rx="3" />
+              <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3" />
+            </svg>
+          </button>
+          <button
+            id="send"
+            data-chat="send"
+            aria-label="Send message"
+            title="Send · Enter"
+          ></button>
+        </div>
+      </div>
+    </div>
+    <div class="row" id="sessionBar">
+      <button id="connection" data-chat="connect"></button
+      ><small id="engine"></small>
+      <button id="listModels" data-chat="models" hidden>Load models</button>
+      <div class="grow"></div>
+      <button
+        id="handoff"
+        data-chat="handoff"
+        title="Prepare a draft for T3 Code"
+      >
+        T3 draft ↗
+      </button>
+    </div>
+  </aside>
+  <dialog></dialog>
+  <div id="toast" role="status"></div>
+  <script src="icons.js"></script>
+  <script src="art.js"></script>
+  <script src="voice.js"></script>
+  <script src="compose.js"></script>
+  <script src="review-pin.js"></script>
+  <script src="chat.js"></script>
+  <script src="editor.js"></script>
+</html>

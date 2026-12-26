@@ -1,0 +1,66 @@
+.voice-motion {
+  position: relative;
+  width: 100%;
+  height: 132px;
+  isolation: isolate;
+  overflow: hidden;
+  font:
+    13px/19px Inter,
+    system-ui,
+    sans-serif;
+  color: #f5f3ff;
+  pointer-events: none;
+}
+.voice-motion canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.voice-words {
+  position: absolute;
+  inset: 9px 58px auto 3px;
+  max-height: 57px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
+.voice-words:empty::before {
+  content: 'Listening…';
+  color: #b4b0c5;
+}
+.voice-clock {
+  position: absolute;
+  top: 9px;
+  right: 2px;
+  color: #d1cce7;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.voice-clock::before {
+  content: '';
+  display: inline-block;
+  margin: 0 6px 1px 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #d0bcff;
+  box-shadow: 0 0 8px #a583ffad;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .voice-arrival {
+    animation: voice-settle 320ms ease-out both;
+  }
+  @keyframes voice-settle {
+    0%,
+    24% {
+      opacity: 0.24;
+      filter: blur(2.6px);
+    }
+    72% {
+      opacity: 1;
+      color: #dccfff;
+      filter: blur(0.25px);
+    }
+  }
+}
