@@ -4,6 +4,7 @@ import AVFoundation
 // A separate test executable, never shipped in the application.
 @main struct WindowCheck {
     @MainActor static func main() {
+        checkDraftLinks()
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         let host = Host()
@@ -33,9 +34,19 @@ import AVFoundation
             host.send("draft", text: "source.mp4")
             try? await Task.sleep(for: .milliseconds(400))
             precondition(host.composing && host.draft.contains("Hold for one beat"))
+            host.threadLink = "t3code://threads/env-1/thread-1"
+            host.draft = "Edited + reviewed"
+            host.send("draft", text: "other.mp4")
+            precondition(host.busy && host.draft == "Edited + reviewed")
             host.composing = false
             try? await Task.sleep(for: .milliseconds(400))
             precondition(host.error == nil && NSApp.windows.contains { $0.isVisible })
+            host.send("draft", text: "source.mp4")
+            precondition(host.threadLink == "t3code://threads/env-1/thread-1")
+            host.composing = false
+            host.open(m.url)
+            for _ in 0..<100 where host.loading { try? await Task.sleep(for: .milliseconds(100)) }
+            precondition(host.error == nil && !host.loading && host.threadLink.isEmpty)
             print("Window playback, thumbnails, note jump and draft sheet passed")
             exit(0)
         }

@@ -23,7 +23,9 @@ To install and launch a local copy, quit any running copy and run `./build.sh in
 - Click or drag across the strip to seek. **← / →** step by a nominal frame. **Space** plays or pauses the selected range. Starting outside the range returns to its in point.
 - Drag either lavender handle, or use **I / O** (also **Q / W**) to set in and out. Out is exclusive. Reset restores the full movie.
 - Press **M**, type a comment, then **⌘Return** or **Add note**. Click a marker or a card’s time to revisit it. A note outside the selection remains attached to the source and is labeled Trimmed. Resolve, reopen or delete notes from their cards.
-- **T3 draft** opens editable text for one note with the source filename, approximate frame, exact tick, trim bounds and review request. **Copy draft** writes only the displayed text to the clipboard. Paste it into a conversation yourself. There is no live T3 connection.
+- **T3 draft** opens editable text for one note with the source filename, approximate frame, exact tick, trim bounds and review request. **Copy draft** writes only the displayed text to the clipboard.
+- **Open draft in T3 Code** passes the edited text in a local URL to T3 Code (Beta) in Applications. Leave the link blank for a new conversation or paste a thread share link from T3. The link stays in memory until you open another movie or close the app. Choose the provider and model in T3, review the text and send it there. Splicenote never sends the message, attaches media or reads the conversation.
+- The [T3 v0.1.17 link format](https://github.com/pingdotgg/t3code/blob/v0.1.17/packages/shared/src/promptLinks.ts) limits prompts to 8,000 UTF-16 units. Splicenote accepts only `https://app.t3.codes/threads/<environment>/<thread>` or `t3code://threads/<environment>/<thread>` without extra parameters. It extracts the IDs locally and opens only a `t3code:` URL. Use Copy for longer text or if the app is unavailable.
 - Use **⌘Z / ⇧⌘Z** for undo and redo. The last 40 changes are kept in memory until another movie is loaded or the window closes.
 - **⌘E** exports a snapshot of the current trim with audio where present. Choose a new filename. Keep the app open until **Show export** appears.
 
@@ -36,7 +38,7 @@ The app atomically saves each accepted change to a JSON review under `~/Library/
 ./build.sh test
 ```
 
-The core tests need only Blood and its native toolchain. The Mac integration tests also require an active desktop and FFmpeg with libx264 plus ffprobe on PATH. They generate a four-second grayscale ramp with a tone in a temporary directory. The tests seek, pin a Unicode note, trim frames 13 through 84, undo, redo, prepare a draft, reject overwrite, export, and reopen in another process. They independently check all 72 decoded frame luminance values and the audio stream duration. A separate window harness exercises the production view and player against the same fixture. Temporary media is removed afterward.
+The core tests need only Blood and its native toolchain. The Mac integration tests also require an active desktop and FFmpeg with libx264 plus ffprobe on PATH. They generate a four-second grayscale ramp with a tone in a temporary directory. The tests seek, pin a Unicode note, trim frames 13 through 84, undo, redo, prepare a draft, reject overwrite, export, and reopen in another process. They independently check all 72 decoded frame luminance values and the audio stream duration. A separate window harness exercises the production view and player against the same fixture. Local link tests cover encoding, invalid destinations and prompt length without opening T3 or changing the clipboard. Temporary media is removed afterward.
 
 ## Implementation and limits
 

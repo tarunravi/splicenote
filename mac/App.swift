@@ -41,9 +41,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
             }
             CommandGroup(replacing: .undoRedo) {
                 Button("Undo Edit") { host.send("undo") }.keyboardShortcut("z")
-                    .disabled(host.media?.state.session.past.isEmpty != false)
+                    .disabled(host.composing || host.media?.state.session.past.isEmpty != false)
                 Button("Redo Edit") { host.send("redo") }.keyboardShortcut("z", modifiers: [.command, .shift])
-                    .disabled(host.media?.state.session.future.isEmpty != false)
+                    .disabled(host.composing || host.media?.state.session.future.isEmpty != false)
             }
         }
     }

@@ -11,6 +11,9 @@ mkdir -p "$bundle/Contents/MacOS"
   blood build splice --release --emit staticlib --emit-header "$out/splice.h" -o "$out/libsplice.a"
 )
 cp mac/Info.plist "$bundle/Contents/"
+mkdir -p "$out/Splicenote.iconset" "$bundle/Contents/Resources"
+xcrun swift tools/Icon.swift "$out/Splicenote.iconset"
+iconutil -c icns "$out/Splicenote.iconset" -o "$bundle/Contents/Resources/Splicenote.icns"
 compile() {
   xcrun swiftc -swift-version 5 -target arm64-apple-macosx15.0 -O -import-objc-header "$out/splice.h" "$@" "$out/libsplice.a"
 }
@@ -19,7 +22,7 @@ codesign --force --sign - "$bundle"
 case "${1:-}" in
   test)
     compile mac/Media.swift tests/main.swift -o "$out/check"
-    compile mac/{Media,Host,Editor,Timeline}.swift tests/WindowCheck.swift -o "$out/window-check"
+    compile mac/{Media,Host,Editor,Timeline,T3Draft}.swift tests/Links.swift tests/WindowCheck.swift -o "$out/window-check"
     tests/run.sh "$out/check" "$out/window-check"
     ;;
   install)

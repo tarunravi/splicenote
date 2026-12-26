@@ -63,21 +63,7 @@ struct Editor: View {
             Button("OK") { host.error = nil }
         } message: { Text(host.error ?? "") }
         .sheet(isPresented: $host.composing) {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("T3 draft").font(.title2.bold())
-                TextEditor(text: $host.draft).font(.body).padding(8).frame(height: 180)
-                Text("Copy this draft and paste it into T3. No media or messages are sent.")
-                    .foregroundStyle(.secondary)
-                HStack {
-                    Spacer()
-                    Button("Cancel") { host.composing = false }.keyboardShortcut(.cancelAction)
-                    Button("Copy draft") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(host.draft, forType: .string)
-                        host.composing = false
-                    }.keyboardShortcut(.defaultAction)
-                }
-            }.padding(24).frame(width: 510)
+            DraftSheet(host: host)
         }
     }
 

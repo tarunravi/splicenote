@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
     @Published var loading = false
     @Published var error: String?
     @Published var draft = ""
+    @Published var threadLink = ""
     @Published var composing = false
     @Published var images: [Int: NSImage] = [:]
     @Published var job: AVAssetExportSession?
@@ -17,7 +18,7 @@ import UniformTypeIdentifiers
     @Published var progress: Float = 0
     private var clock: Any?
     private var thumbs: Task<Void, Never>?
-    var busy: Bool { loading || job != nil }
+    var busy: Bool { composing || loading || job != nil }
     var library = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Splicenote/Reviews")
 
@@ -54,6 +55,7 @@ import UniformTypeIdentifiers
                 images = [:]
                 result = nil
                 draft = ""
+                threadLink = ""
                 composing = false
                 player.replaceCurrentItem(with: AVPlayerItem(asset: m.asset))
                 seek(m.cut.first)
@@ -86,7 +88,7 @@ import UniformTypeIdentifiers
     }
 
     func send(_ op: String, _ index: Int = 0, at: Int64? = nil, text: String = "") {
-        guard let m = media, !loading else { return }
+        guard let m = media, !loading, !composing else { return }
         if op == "play" && playing { pause(); return }
         do {
             let reply = try m.command(op, at: at ?? position, index: index, text: text)
